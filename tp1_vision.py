@@ -1,6 +1,6 @@
 import marimo
 
-__generated_with = "0.25.0"
+__generated_with = "0.25.1"
 app = marimo.App(
     width="medium",
     app_title="TD 1 - Vision avancée et transfer learning",
@@ -377,9 +377,10 @@ def _(mo):
     mo.md(r"""
     **Votre réponse :**
 
-    1. ...
-    2. ...
-    3. ...
+    1. Les trois modèles sont d’accord pour le chat et le café, mais donnent des résultats différents pour l’astronaute et la fusée.
+    Certaines erreurs sont raisonnables, car les objets prédits ont des ressemblances visuelles avec l’image. Par exemple, un missile ressemble à une fusée et un casque de football à un casque d’astronaute. En revanche, certaines prédictions sont plus éloignées, comme le stéthoscope pour l’astronaute.
+    2. Les trois modèles affichent une confiance faible, entre 12 % et 14 % pour leur première prédiction. En production, on peut donc utiliser un seuil de confiance pour rejeter les prédictions trop incertaines. Cependant, un score élevé ne garantit pas que la prédiction est correcte.
+    3. DeiT-tiny est globalement le plus rapide, avec un temps moyen d’environ 63 ms, contre 84 ms pour ResNet-18 et 85 ms pour EfficientNet-B0. Je choisirais donc DeiT-tiny sur une machine sans GPU pour réduire le temps d’inférence.
     """)
     return
 
@@ -453,18 +454,25 @@ def _(mo):
     return
 
 
-@app.cell
-def _(nn):
-    def retirer_tete(modele):
-        """Remplace la couche de classification par nn.Identity() et renvoie le modèle."""
-        # TODO 1 : trouvez la tête de classification et remplacez-la par nn.Identity().
-        # La même fonction doit marcher pour les trois modèles.
-        raise NotImplementedError("À compléter")
-    return (retirer_tete,)
+@app.function
+def retirer_tete(modele):
+    """Remplace la couche de classification par nn.Identity() et renvoie le modèle."""
+    # TODO 1 : trouvez la tête de classification et remplacez-la par nn.Identity().
+    # La même fonction doit marcher pour les trois modèles.
+    from torch import nn
+
+    if hasattr(modele, "fc"):
+        modele.fc = nn.Identity()
+    elif hasattr(modele, "classifier"):
+        modele.classifier = nn.Identity()
+    else:
+        modele.head = nn.Identity()
+
+    return modele
 
 
 @app.cell(hide_code=True)
-def _(mo, retirer_tete, tests, tp):
+def _(mo, tests, tp):
     ok_todo1, _affichage = tp.verifier(tests.tests_retirer_tete(retirer_tete), mo)
     _affichage
     return (ok_todo1,)
@@ -488,18 +496,7 @@ def _(mo):
 
 
 @app.cell
-def _(
-    bouton_embeddings,
-    img_tr,
-    img_va,
-    mo,
-    ok_todo1,
-    retirer_tete,
-    time,
-    tp,
-    y_tr,
-    y_va,
-):
+def _(bouton_embeddings, img_tr, img_va, mo, ok_todo1, time, tp, y_tr, y_va):
     tp.bloquer_si(not ok_todo1, mo, "Terminez le TODO 1 pour débloquer cette étape.")
     _noms = ["resnet18", "efficientnet_b0", "deit_tiny"]
     _caches = {n: tp.charger_cache(f"tp1_emb_va_{n}") for n in _noms}
@@ -576,8 +573,8 @@ def _(mo):
     mo.md(r"""
     **Votre réponse :**
 
-    1. ...
-    2. ...
+    1. EfficientNet-B0 a le meilleur score en validation (94,6 %). Il a 4 millions de paramètres, contre 11,2 millions pour ResNet-18.
+    2. Sans GPU, je prendrais ResNet-18. Il passe de 96,7 à 64,9 ms par image pour seulement 2,2 points de moins en validation.
     """)
     return
 
@@ -605,13 +602,29 @@ def _(mo):
 
 
 @app.cell
-def _(np):
+def _():
     from skimage.feature import hog
 
     def descripteurs_classiques(image):
         """image : PIL.Image -> vecteur numpy de longueur 1812 (HOG + histogrammes de couleur)."""
         # TODO 2
-        raise NotImplementedError("À compléter")
+        import numpy as np
+    
+        image = image.convert("RGB").resize((128, 128))
+        gris = np.asarray(image.convert("L")) / 255.0
+        contours = hog(
+            gris, orientations=9, pixels_per_cell=(16, 16),
+            cells_per_block=(2, 2)
+        )
+
+        rgb = np.asarray(image)
+        couleurs = []
+        for canal in range(3):
+            hist, _ = np.histogram(rgb[:, :, canal], bins=16, range=(0, 256))
+            couleurs.append(hist / hist.sum())
+
+        return np.concatenate([contours] + couleurs)
+
     return (descripteurs_classiques,)
 
 
@@ -665,7 +678,7 @@ def _(
 def _(mo, resultat_classique, resultats_fe, tp):
     tableau_comparatif = [resultat_classique] + list(resultats_fe)
     mo.vstack([mo.md(f"Hasard : {1 / 37:.1%} (37 classes)."), tp.tableau(tableau_comparatif, mo)])
-    return (tableau_comparatif,)
+    return
 
 
 @app.cell(hide_code=True)
@@ -686,9 +699,9 @@ def _(mo):
     mo.md(r"""
     **Votre réponse :**
 
-    1. ...
-    2. ...
-    3. ...
+    1. EfficientNet-B0 atteint 94,6 %, contre 15,4 % pour le SVM. Ça fait 79,2 points de plus. Pour reconnaître les races, je trouve que ce gain vaut le temps de calcul.
+    2. Je pense que le SVM va souvent confondre les races qui ont un pelage et une silhouette proches. On pourra le vérifier avec la matrice de confusion.
+    3. Pour trier des pièces rondes et carrées sur un fond uni, les contours devraient suffire.
     """)
     return
 
@@ -722,7 +735,11 @@ def _(mo):
 def geler_backbone(modele, n_etages_degeles):
     """Gèle tout sauf les n derniers étages de modele.features et modele.classifier. Renvoie le modèle."""
     # TODO 3
-    raise NotImplementedError("À compléter")
+    modele.requires_grad_(False)
+    if n_etages_degeles > 0:
+        modele.features[-n_etages_degeles:].requires_grad_(True)
+    modele.classifier.requires_grad_(True)
+    return modele
 
 
 @app.cell(hide_code=True)
@@ -748,17 +765,24 @@ def _(mo):
     return
 
 
-@app.cell
-def _(torch):
-    def creer_optimiseur(modele, lr_tete, lr_backbone):
-        """Renvoie un AdamW avec un learning rate pour la tête et un autre pour le backbone dégelé."""
-        # TODO 4
-        raise NotImplementedError("À compléter")
-    return (creer_optimiseur,)
+@app.function
+def creer_optimiseur(modele, lr_tete, lr_backbone):
+    """Renvoie un AdamW avec un learning rate pour la tête et un autre pour le backbone dégelé."""
+    # TODO 4
+    from torch.optim import AdamW
+
+    tete = [p for p in modele.classifier.parameters() if p.requires_grad]
+    backbone = [p for p in modele.features.parameters() if p.requires_grad]
+
+    groupes = [{"params": tete, "lr": lr_tete}]
+    if backbone:
+        groupes.append({"params": backbone, "lr": lr_backbone})
+
+    return AdamW(groupes, weight_decay=1e-4)
 
 
 @app.cell(hide_code=True)
-def _(creer_optimiseur, mo, ok_todo3, tests, tp):
+def _(mo, ok_todo3, tests, tp):
     tp.bloquer_si(not ok_todo3, mo, "Terminez le TODO 3 d'abord.")
     ok_todo4, _affichage = tp.verifier(tests.tests_optimiseur(creer_optimiseur, geler_backbone), mo)
     _affichage
@@ -783,7 +807,23 @@ def _(mo):
 def entrainer_une_epoque(modele, chargeur, optimiseur, critere, appareil):
     """Entraîne le modèle sur un passage complet du chargeur. Renvoie la perte moyenne (float)."""
     # TODO 5
-    raise NotImplementedError("À compléter")
+    modele.train()
+    perte_totale = 0.0
+    nb_exemples = 0
+
+    for x, y in chargeur:
+        x = x.to(appareil)
+        y = y.to(appareil)
+        optimiseur.zero_grad()
+        perte = critere(modele(x), y)
+        perte.backward()
+        optimiseur.step()
+
+        taille_lot = y.size(0)
+        perte_totale += perte.item() * taille_lot
+        nb_exemples += taille_lot
+
+    return perte_totale / nb_exemples
 
 
 @app.cell(hide_code=True)
@@ -847,7 +887,6 @@ def _(
     cfg_lr_backbone,
     cfg_lr_tete,
     classes,
-    creer_optimiseur,
     img_tr,
     img_va,
     mo,
@@ -923,12 +962,12 @@ def _(mo):
 
     | Étages dégelés | Époques | LR tête | LR backbone | Accuracy de validation | Durée |
     |---|---|---|---|---|---|
-    | 0 | | | | | |
-    | | | | | | |
+    | 0 | 3 | 3e-3 | 3e-4 | 74,3 % | 120 s |
+    | 2 | 3 | 3e-3 | 3e-4 | 78,1 % | 143 s |
 
-    Conclusion (à résolution égale, dégeler des étages vaut-il son coût par rapport à la tête seule ? Les écarts
-    dépassent-ils l'incertitude de mesure ? Comment le résultat se situe-t-il par rapport au meilleur score de
-    l'étape 4 ? Quelle configuration retenez-vous ?) : ...
+    **Conclusion**
+
+    Avec 2 étages dégelés, je gagne 3,8 points pour 23 s de plus. Le gain est du même ordre que l’incertitude de mesure. Je retiens quand même cet essai pour son meilleur score en validation. À l’étape 4, EfficientNet-B0 faisait 94,6 % avec des images de 224 × 224, contre 160 × 160 ici.
     """)
     return
 
@@ -974,7 +1013,17 @@ def _(bouton_test, classes, img_te, mo, modele_ft, np, tp, y_te):
 
 
 @app.cell(hide_code=True)
-def _(descripteurs_classiques, historique_ft, img_te, mo, np, pred_ft, svm_classique, tp, y_te):
+def _(
+    descripteurs_classiques,
+    historique_ft,
+    img_te,
+    mo,
+    np,
+    pred_ft,
+    svm_classique,
+    tp,
+    y_te,
+):
     _ds = tp.DatasetImages(img_te, y_te, transform=lambda x: x)
     _f_te = np.stack([descripteurs_classiques(_ds.image_brute(i)) for i in range(len(_ds))])
     _acc_classique = float(np.mean(svm_classique.predict(_f_te) == np.asarray(y_te)))
@@ -1080,36 +1129,23 @@ def _(mo):
     return
 
 
-@app.cell
-def _(torch):
-    def grad_cam(modele, couche, image, classe=None):
-        """image : tenseur (1, 3, H, W). Renvoie une carte numpy (h, w) dans [0, 1] pour `classe`
-        (par défaut, la classe prédite)."""
-        # TODO 7
-        raise NotImplementedError("À compléter")
-    return (grad_cam,)
+@app.function
+def grad_cam(modele, couche, image, classe=None):
+    """image : tenseur (1, 3, H, W). Renvoie une carte numpy (h, w) dans [0, 1] pour `classe`
+    (par défaut, la classe prédite)."""
+    # TODO 7
+    raise NotImplementedError("À compléter")
 
 
 @app.cell(hide_code=True)
-def _(grad_cam, mo, tests, tp):
+def _(mo, tests, tp):
     ok_todo7, _affichage = tp.verifier(tests.tests_gradcam(grad_cam), mo)
     _affichage
     return (ok_todo7,)
 
 
 @app.cell
-def _(
-    classes,
-    ds_test_ft,
-    grad_cam,
-    mo,
-    modele_ft,
-    np,
-    ok_todo7,
-    pred_ft,
-    tp,
-    y_te,
-):
+def _(classes, ds_test_ft, mo, modele_ft, np, ok_todo7, pred_ft, tp, y_te):
     tp.bloquer_si(not ok_todo7, mo, "Terminez le TODO 7 pour appliquer Grad-CAM.")
     for _p in modele_ft.parameters():
         _p.requires_grad_(True)  # nécessaire si une partie du réseau était gelée
@@ -1165,17 +1201,7 @@ def _(mo):
 
 
 @app.cell(hide_code=True)
-def _(
-    Image,
-    classes,
-    grad_cam,
-    mo,
-    modele_ft,
-    ok_todo7,
-    plt,
-    televersement,
-    tp,
-):
+def _(Image, classes, mo, modele_ft, ok_todo7, plt, televersement, tp):
     import io as _io
 
     mo.stop(not televersement.value, mo.md("En attente d'une image."))
@@ -1272,7 +1298,6 @@ def _(
     np,
     ok_todo1,
     ok_todo2,
-    retirer_tete,
     tp,
 ):
     tp.bloquer_si(not (ok_todo1 and ok_todo2), mo, "Terminez les TODO 1 et 2 d'abord.")
