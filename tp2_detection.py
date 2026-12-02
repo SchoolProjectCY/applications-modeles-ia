@@ -242,7 +242,18 @@ def _(mo):
 def iou(boite_a, boite_b):
     """IoU entre deux boîtes [x1, y1, x2, y2]. Renvoie un float dans [0, 1]."""
     # TODO 1
-    raise NotImplementedError("À compléter")
+    ax1, ay1, ax2, ay2 = boite_a
+    bx1, by1, bx2, by2 = boite_b
+
+    largeur = max(0, min(ax2, bx2) - max(ax1, bx1))
+    hauteur = max(0, min(ay2, by2) - max(ay1, by1))
+    intersection = largeur * hauteur
+
+    aire_a = (ax2 - ax1) * (ay2 - ay1)
+    aire_b = (bx2 - bx1) * (by2 - by1)
+    union = aire_a + aire_b - intersection
+
+    return float(intersection / union) if union > 0 else 0.0
 
 
 @app.cell(hide_code=True)
@@ -273,17 +284,26 @@ def _(mo):
     return
 
 
-@app.cell
-def _(np):
-    def nms(boites, scores, seuil_iou):
-        """Non-Maximum Suppression. Renvoie la liste des indices conservés, par score décroissant."""
-        # TODO 2
-        raise NotImplementedError("À compléter")
-    return (nms,)
+@app.function
+def nms(boites, scores, seuil_iou):
+    """Non-Maximum Suppression. Renvoie la liste des indices conservés, par score décroissant."""
+    # TODO 2
+    ordre = sorted(range(len(scores)), key=lambda i: scores[i], reverse=True)
+    gardees = []
+
+    while ordre:
+        meilleure = ordre.pop(0)
+        gardees.append(meilleure)
+        ordre = [
+            i for i in ordre
+            if iou(boites[meilleure], boites[i]) <= seuil_iou
+        ]
+
+    return gardees
 
 
 @app.cell(hide_code=True)
-def _(mo, nms, ok_todo1, tests, tp):
+def _(mo, ok_todo1, tests, tp):
     tp.bloquer_si(not ok_todo1, mo, "Terminez le TODO 1 d'abord : la NMS s'appuie sur votre IoU.")
     ok_todo2, _affichage = tp.verifier(tests.tests_nms(nms), mo)
     _affichage
@@ -392,7 +412,9 @@ def _(mo):
 @app.cell
 def _(mo):
     mo.md(r"""
-    **Votre réponse :** ...
+    **Votre réponse :**
+
+    Les classes sont déséquilibrées. Il y a environ 250 annotations no_goggle, contre 1 750 pour boots. Je pense que l’absence de lunettes sera difficile à détecter, car elle a peu d’exemples et ses boîtes sont très petites. C’est gênant pour la sécurité, car une personne sans lunettes pourrait passer sans déclencher d’alerte.
     """)
     return
 
@@ -461,7 +483,7 @@ def _(mo):
 
 
 @app.cell
-def _(images_val, mo, nms, ok_todo2, seuil_nms, tp, yolo_coco):
+def _(images_val, mo, ok_todo2, seuil_nms, tp, yolo_coco):
     tp.bloquer_si(not ok_todo2, mo, "Terminez le TODO 2 pour voir votre NMS à l'œuvre.")
     _p = images_val[1]
     _r = yolo_coco.predict(str(_p), conf=0.05, iou=0.99, imgsz=416, classes=[0], verbose=False)[0]
@@ -499,17 +521,25 @@ def _(mo):
     return
 
 
-@app.cell
-def _(cv2, np):
-    def boites_depuis_masque(masque, aire_min):
-        """Une boîte [x1, y1, x2, y2] par composante connexe d'au moins aire_min pixels."""
-        # TODO 3
-        raise NotImplementedError("À compléter")
-    return (boites_depuis_masque,)
+@app.function
+def boites_depuis_masque(masque, aire_min):
+    """Une boîte [x1, y1, x2, y2] par composante connexe d'au moins aire_min pixels."""
+    # TODO 3
+    import cv2
+    import numpy as np
+
+    _, _, stats, _ = cv2.connectedComponentsWithStats(masque.astype(np.uint8))
+    boites = []
+
+    for x, y, largeur, hauteur, aire in stats[1:]:
+        if aire >= aire_min:
+            boites.append([int(x), int(y), int(x + largeur), int(y + hauteur)])
+
+    return boites
 
 
 @app.cell(hide_code=True)
-def _(boites_depuis_masque, mo, tests, tp):
+def _(mo, tests, tp):
     ok_todo3, _affichage = tp.verifier(tests.tests_boites_masque(boites_depuis_masque), mo)
     _affichage
     return (ok_todo3,)
@@ -540,7 +570,32 @@ def _(mo):
 def evaluer_detections(predictions, verites, seuil_iou=0.5):
     """predictions : liste de (boite, score) ; verites : liste de boîtes. Renvoie tp, fp, fn, precision, rappel."""
     # TODO 4
-    raise NotImplementedError("À compléter")
+    associees = set()
+
+    for boite, _ in sorted(predictions, key=lambda p: p[1], reverse=True):
+        meilleur_indice = None
+        meilleure_iou = -1.0
+
+        for indice, verite in enumerate(verites):
+            if indice in associees:
+                continue
+            recouvrement = iou(boite, verite)
+            if recouvrement > meilleure_iou:
+                meilleure_iou = recouvrement
+                meilleur_indice = indice
+
+        if meilleur_indice is not None and meilleure_iou >= seuil_iou:
+            associees.add(meilleur_indice)
+
+    tp = len(associees)
+    fp = len(predictions) - tp
+    fn = len(verites) - tp
+
+    return {
+        "tp": tp, "fp": fp, "fn": fn,
+        "precision": tp / (tp + fp) if tp + fp else 0.0,
+        "rappel": tp / (tp + fn) if tp + fn else 0.0,
+    }
 
 
 @app.cell(hide_code=True)
@@ -585,7 +640,7 @@ def _(images_val, mo):
 
 
 @app.cell
-def _(boites_depuis_masque, cv2, hsv_aire, hsv_sat, hsv_teinte, hsv_val, np):
+def _(cv2, hsv_aire, hsv_sat, hsv_teinte, hsv_val, np):
     def detecter_casques_couleur(image_rgb):
         """Baseline classique : renvoie (masque, liste de (boite, score)) pour une image RGB."""
         _hsv = cv2.cvtColor(image_rgb, cv2.COLOR_RGB2HSV)
@@ -1207,7 +1262,7 @@ def _(mo):
 
 
 @app.cell
-def _(boites_depuis_masque, bouton_neu, cv2, mo, np, ok_todo3, ok_todo4, tp):
+def _(bouton_neu, cv2, mo, np, ok_todo3, ok_todo4, tp):
     tp.bloquer_si(not (ok_todo3 and ok_todo4), mo, "Terminez les TODO 3 et 4 d'abord.")
     mo.stop(not tp.lance(bouton_neu), mo.md("Cliquez pour lancer (plusieurs minutes sur CPU : trois époques de fine-tuning)."))
     _cible = tp.DONNEES / "neu-yolo"
