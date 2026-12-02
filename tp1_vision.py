@@ -609,7 +609,7 @@ def _():
         """image : PIL.Image -> vecteur numpy de longueur 1812 (HOG + histogrammes de couleur)."""
         # TODO 2
         import numpy as np
-    
+
         image = image.convert("RGB").resize((128, 128))
         gris = np.asarray(image.convert("L")) / 255.0
         contours = hog(
@@ -1054,7 +1054,15 @@ def _(mo):
 def paires_les_plus_confondues(matrice, noms, k=5):
     """matrice[i, j] = nombre d'images de classe i prédites j. Renvoie [(nom_i, nom_j, nombre), ...]."""
     # TODO 6
-    raise NotImplementedError("À compléter")
+    paires = []
+    for i, reel in enumerate(noms):
+        for j, predit in enumerate(noms):
+            nombre = int(matrice[i, j])
+            if i != j and nombre > 0:
+                paires.append((reel, predit, nombre))
+
+    paires.sort(key=lambda paire: paire[2], reverse=True)
+    return paires[:k]
 
 
 @app.cell(hide_code=True)
@@ -1085,9 +1093,9 @@ def _(classes, ds_test_ft, matrice_ft, mo, np, ok_todo6, pred_ft, tp, y_te):
 @app.cell
 def _(mo):
     mo.md(r"""
-    **Votre réponse :** ces confusions sont-elles compréhensibles pour un humain ? Quelles pistes (données,
-    résolution, modèle) proposeriez-vous pour les réduire ? Elles seraient à évaluer sur la validation, puis sur
-    un nouveau jeu de test.
+    **Votre réponse :
+
+    Le modèle prend 5 British Shorthair pour des Russian Blue. Ça se comprend, les deux races peuvent avoir un pelage gris assez proche. J’essaierais une résolution plus élevée pour mieux voir la forme de la tête, ou plus de photos prises sous différents angles. Je comparerais ensuite les résultats sur la validation.
 
     ...
     """)
@@ -1134,7 +1142,33 @@ def grad_cam(modele, couche, image, classe=None):
     """image : tenseur (1, 3, H, W). Renvoie une carte numpy (h, w) dans [0, 1] pour `classe`
     (par défaut, la classe prédite)."""
     # TODO 7
-    raise NotImplementedError("À compléter")
+    activations = None
+    gradients = None
+
+    def garder_gradient(gradient):
+        nonlocal gradients
+        gradients = gradient
+
+    def garder_sortie(module, entree, sortie):
+        nonlocal activations
+        activations = sortie
+        sortie.register_hook(garder_gradient)
+
+    crochet = couche.register_forward_hook(garder_sortie)
+    try:
+        scores = modele(image)
+        if classe is None:
+            classe = scores[0].argmax().item()
+
+        modele.zero_grad()
+        scores[0, classe].backward()
+
+        poids = gradients.mean(dim=(2, 3), keepdim=True)
+        carte = (poids * activations).sum(dim=1)[0].relu()
+        carte = carte - carte.min()
+        return (carte / (carte.max() + 1e-8)).detach().cpu().numpy()
+    finally:
+        crochet.remove()
 
 
 @app.cell(hide_code=True)
@@ -1173,9 +1207,9 @@ def _(mo):
     `grad_cam(..., classe=vraie_classe)`. Grad-CAM aide à repérer un indice parasite ; il ne prouve pas que le
     modèle est fiable.
 
-    **Votre réponse :** le modèle regarde-t-il l'animal ou autre chose (fond, coussin, main) ?
-    Les erreurs s'expliquent-elles par la zone regardée ?
+    **Votre réponse : **
 
+    Quand le modèle a raison, la carte met par exemple en évidence le museau du Saint-Bernard et le pelage de l’Egyptian Mau. Pour le Wheaten Terrier mal classé, la zone la plus chaude est surtout au premier plan, sous le chien. Ça peut expliquer une partie de l’erreur. Pour le Bombay, la carte est presque uniforme, donc elle ne m’aide pas à comprendre la prédiction.
     ...
     """)
     return
@@ -1227,9 +1261,9 @@ def _(Image, classes, mo, modele_ft, ok_todo7, plt, televersement, tp):
 @app.cell
 def _(mo):
     mo.md(r"""
-    **Votre réponse :** sur une image qui n'est ni un chat ni un chien, que renvoie le modèle ? Ses probabilités,
-    qui somment toujours à 100 % sur les 37 races, permettent-elles de le détecter ? En service, qu'est-ce qui
-    différera des images de test (photos d'utilisateurs, appareils, cadrage) ?
+    **Votre réponse :**
+
+    Sur la photo du carlin, le modèle reconnaît la bonne race avec 68 %. Sur celle du bâtiment, il propose quand même English Setter à 8 %. Les scores totalisent toujours 100 % sur les 37 races, donc un score faible peut alerter, mais ne suffit pas à repérer une photo hors sujet.
 
     ...
     """)
@@ -1251,14 +1285,14 @@ def _(mo):
     mo.md(r"""
     | Rubrique | Votre réponse |
     |---|---|
-    | Problème métier | Reconnaître la race d'un animal à partir d'une photo |
-    | Baseline classique et son score (test) | ... |
-    | Modèle retenu et pourquoi | ... |
-    | Métrique principale et score obtenu (test, avec son intervalle à 95 %) | ... |
-    | Coût (temps d'entraînement, temps d'inférence, matériel) | ... |
-    | Principaux cas d'échec | ... |
-    | Le deep learning est-il justifié ici ? | ... |
-    | Déployable en l'état ? Sinon, que manque-t-il ? | ... |
+    | Problème métier | Reconnaître la race d’un chat ou d’un chien à partir d’une photo. |
+    | Baseline classique et score sur le test | HOG + couleur + SVM, 10,1 %. |
+    | Modèle retenu et pourquoi | EfficientNet-B0 avec 2 étages dégelés et 3 époques. Il atteint 78,1 % en validation, contre 74,3 % avec la tête seule. |
+    | Métrique et score sur le test | Accuracy de 77,3 % sur 555 images. Intervalle à 95 % d’environ [73,8 % ; 80,8 %]. |
+    | Coût | 129 s pour l’entraînement retenu. Environ 23 ms par image sur CPU avec 2 threads, hors prétraitement et Grad-CAM. |
+    | Principaux cas d’échec | Il confond certaines races proches, comme British Shorthair et Russian Blue. Il attribue aussi une race à la photo du bâtiment. |
+    | Le deep learning est-il justifié ? | Oui, il gagne 67,2 points sur le SVM au test. |
+    | Déployable en l’état ? | Il faudrait pouvoir rejeter les photos hors sujet et tester le modèle sur de vraies photos d’utilisateurs. |
     """)
     return
 
