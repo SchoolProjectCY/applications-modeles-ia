@@ -1,6 +1,6 @@
 import marimo
 
-__generated_with = "0.25.0"
+__generated_with = "0.25.1"
 app = marimo.App(
     width="medium",
     app_title="TD 3 - Séries temporelles",
@@ -237,8 +237,8 @@ def _(mo):
     mo.md(r"""
     **Votre réponse :**
 
-    1. ...
-    2. ...
+    1. L’huile est en moyenne plus froide vers 6 h et plus chaude vers 16 h. Elle est aussi plus chaude l’été que l’hiver. Sur les deux ans, la température baisse globalement.
+    2. Sur les 30 premiers jours, l’huile est à environ 34 °C en moyenne. Sur les 30 derniers, elle est à environ 10 °C. Un modèle entraîné au début risque donc de prévoir des températures trop hautes à la fin.
     """)
     return
 
@@ -263,7 +263,19 @@ def _(mo):
 def decouper_et_normaliser(valeurs, n_train, n_val, n_test):
     """Découpage chronologique puis normalisation avec les statistiques de l'entraînement."""
     # TODO 1
-    raise NotImplementedError("À compléter")
+    fin_val = n_train + n_val
+    train = valeurs[:n_train]
+    val = valeurs[n_train:fin_val]
+    test = valeurs[fin_val:fin_val + n_test]
+
+    moyenne = train.mean(axis=0)
+    ecart_type = train.std(axis=0)
+    ecart_type[ecart_type == 0] = 1
+
+    train = (train - moyenne) / ecart_type
+    val = (val - moyenne) / ecart_type
+    test = (test - moyenne) / ecart_type
+    return train, val, test, moyenne, ecart_type
 
 
 @app.cell(hide_code=True)
@@ -295,7 +307,17 @@ def _(np):
     def creer_fenetres(serie, taille_entree, horizon):
         """Série 1D -> X (N, taille_entree), Y (N, horizon)."""
         # TODO 2
-        raise NotImplementedError("À compléter")
+        nombre = max(0, len(serie) - taille_entree - horizon + 1)
+        X = np.empty((nombre, taille_entree), dtype=serie.dtype)
+        Y = np.empty((nombre, horizon), dtype=serie.dtype)
+
+        for i in range(nombre):
+            fin_entree = i + taille_entree
+            X[i] = serie[i:fin_entree]
+            Y[i] = serie[fin_entree:fin_entree + horizon]
+
+        return X, Y
+
     return (creer_fenetres,)
 
 
@@ -353,16 +375,18 @@ def _(mo):
 
 
 @app.cell
-def _(np):
+def _():
     def prevision_naive(X, horizon):
         """Répète la dernière valeur observée."""
         # TODO 3a
-        raise NotImplementedError("À compléter")
+        return X[:, -1:].repeat(horizon, axis=1)
 
     def prevision_saisonniere(X, horizon, periode=24):
         """Recopie ce qui s'est passé une période plus tôt (horizon <= periode)."""
         # TODO 3b
-        raise NotImplementedError("À compléter")
+        debut = X.shape[1] - periode
+        return X[:, debut:debut + horizon]
+
     return prevision_naive, prevision_saisonniere
 
 
@@ -435,7 +459,9 @@ def _(mo):
 @app.cell
 def _(mo):
     mo.md(r"""
-    **Votre réponse :** ...
+    **Votre réponse :**
+
+    Sur le test ETTh1, la saisonnière à 24 h fait moins bien que la naïve. Sa MAE est de 1,541 °C contre 1,269 °C. Je m’attendais à ce que le cycle journalier aide, car l’huile est plus chaude vers 16 h. Mais le niveau de température peut changer d’un jour à l’autre. La dernière mesure semble donc donner un meilleur point de départ.
     """)
     return
 
@@ -488,7 +514,7 @@ def _(mo):
 
 
 @app.cell
-def _(nn, torch):
+def _(nn):
     class ConvCausale(nn.Module):
         def __init__(self, canaux_entree, canaux_sortie, noyau, dilatation):
             super().__init__()
@@ -498,7 +524,9 @@ def _(nn, torch):
         def forward(self, x):  # x : (lot, canaux, temps)
             """Convolution qui conserve la longueur et ne regarde jamais le futur."""
             # TODO 4
-            raise NotImplementedError("À compléter")
+            x = nn.functional.pad(x, (self.marge, 0))
+            return self.conv(x)
+
     return (ConvCausale,)
 
 
@@ -559,7 +587,7 @@ def _(mo):
 def decouper_en_patches(x, taille, pas):
     """(lot, longueur) -> (lot, n_patches, taille)."""
     # TODO 5
-    raise NotImplementedError("À compléter")
+    return x.unfold(1, taille, pas)
 
 
 @app.cell(hide_code=True)
@@ -620,7 +648,9 @@ def _(nn):
         def forward(self, x):  # x : (lot, longueur)
             """Le modèle interne prédit des écarts par rapport à la dernière valeur observée."""
             # TODO 6
-            raise NotImplementedError("À compléter")
+            dernier = x[:, -1:]
+            return self.modele(x - dernier) + dernier
+
     return (PrevisionNormalisee,)
 
 
@@ -769,9 +799,9 @@ def _(mo):
     mo.md(r"""
     **Votre réponse :**
 
-    1. ...
-    2. ...
-    3. ...
+    1. Sur le test ETTh1, sans normalisation, les trois réseaux font moins bien que la naïve à 1,269 °C de MAE. Avec la normalisation, les trois font mieux. Par exemple, le PatchTST passe de 2,175 à 1,185 °C. Ici, normaliser chaque fenêtre change plus le résultat que le choix du réseau.
+    2. Ridge (alpha = 10) a la plus faible MAE sur le test, avec 1,146 °C. Il a 2 328 paramètres et s’entraîne en 0,03 s. Les réseaux avec normalisation ont entre 18 712 et 85 656 paramètres et prennent entre 16,2 et 145,2 s.
+    3. Avec la normalisation, le PatchTST (1,185 °C) fait mieux que le LSTM (1,200 °C), mais le TCN reste devant (1,175 °C). Le Transformer pourrait prendre l’avantage avec plus de données, plusieurs séries et un horizon plus long, s’il apprend des motifs qui se répètent sur de longues périodes.
     """)
     return
 
@@ -898,17 +928,15 @@ def _(mo):
     return
 
 
-@app.cell
-def _(torch):
-    def erreur_reconstruction(modele, X):
-        """Une erreur quadratique moyenne par fenêtre : tableau numpy de forme (N,)."""
-        # TODO 7
-        raise NotImplementedError("À compléter")
-    return (erreur_reconstruction,)
+@app.function
+def erreur_reconstruction(modele, X):
+    """Une erreur quadratique moyenne par fenêtre : tableau numpy de forme (N,)."""
+    # TODO 7
+    raise NotImplementedError("À compléter")
 
 
 @app.cell(hide_code=True)
-def _(erreur_reconstruction, mo, tests, tp):
+def _(mo, tests, tp):
     ok_todo7, _affichage = tp.verifier(tests.tests_erreur(erreur_reconstruction), mo)
     _affichage
     return (ok_todo7,)
@@ -930,17 +958,15 @@ def _(mo):
     return
 
 
-@app.cell
-def _(np):
-    def precision_rappel(scores, etiquettes, seuil):
-        """Renvoie (precision, rappel) pour les alertes scores > seuil."""
-        # TODO 8
-        raise NotImplementedError("À compléter")
-    return (precision_rappel,)
+@app.function
+def precision_rappel(scores, etiquettes, seuil):
+    """Renvoie (precision, rappel) pour les alertes scores > seuil."""
+    # TODO 8
+    raise NotImplementedError("À compléter")
 
 
 @app.cell(hide_code=True)
-def _(mo, precision_rappel, tests, tp):
+def _(mo, tests, tp):
     ok_todo8, _affichage = tp.verifier(tests.tests_precision_rappel(precision_rappel), mo)
     _affichage
     return (ok_todo8,)
@@ -964,13 +990,11 @@ def _(
     A_tr,
     A_va,
     autoencodeur,
-    erreur_reconstruction,
     mo,
     np,
     ok_todo7,
     ok_todo8,
     plt,
-    precision_rappel,
     tp,
     y_anomalie,
 ):
@@ -1027,7 +1051,6 @@ def _(
     np,
     ok_todo8,
     plt,
-    precision_rappel,
     scores_anomalie,
     scores_validation,
     seuil_centile,
@@ -1202,15 +1225,7 @@ def _(mo):
 
 
 @app.cell
-def _(
-    AutoencodeurConv,
-    bouton_skab,
-    erreur_reconstruction,
-    mo,
-    np,
-    ok_todo7,
-    tp,
-):
+def _(AutoencodeurConv, bouton_skab, mo, np, ok_todo7, tp):
     tp.bloquer_si(not ok_todo7, mo, "Terminez le TODO 7 d'abord.")
     mo.stop(not tp.lance(bouton_skab), mo.md("Cliquez pour lancer (téléchargement de 4 Mo, puis environ 1 minute)."))
     skab = tp.charger_skab(progression=lambda it: mo.status.progress_bar(it, title="Téléchargement de SKAB"))
