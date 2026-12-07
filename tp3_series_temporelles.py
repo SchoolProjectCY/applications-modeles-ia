@@ -928,15 +928,28 @@ def _(mo):
     return
 
 
-@app.function
-def erreur_reconstruction(modele, X):
-    """Une erreur quadratique moyenne par fenêtre : tableau numpy de forme (N,)."""
-    # TODO 7
-    raise NotImplementedError("À compléter")
+@app.cell
+def _(torch):
+    def erreur_reconstruction(modele, X):
+        """Une erreur quadratique moyenne par fenêtre : tableau numpy de forme (N,)."""
+        # TODO 7
+        parametre = next(modele.parameters(), None)
+        if parametre is None:
+            parametre = next(modele.buffers(), None)
+
+        appareil = parametre.device if parametre is not None else "cpu"
+        x = torch.as_tensor(X, dtype=torch.float32, device=appareil)
+        with torch.no_grad():
+            reconstruction = modele(x)
+            erreurs = (reconstruction - x).square().mean(dim=(1, 2))
+
+        return erreurs.cpu().numpy()
+
+    return (erreur_reconstruction,)
 
 
 @app.cell(hide_code=True)
-def _(mo, tests, tp):
+def _(erreur_reconstruction, mo, tests, tp):
     ok_todo7, _affichage = tp.verifier(tests.tests_erreur(erreur_reconstruction), mo)
     _affichage
     return (ok_todo7,)
@@ -958,15 +971,26 @@ def _(mo):
     return
 
 
-@app.function
-def precision_rappel(scores, etiquettes, seuil):
-    """Renvoie (precision, rappel) pour les alertes scores > seuil."""
-    # TODO 8
-    raise NotImplementedError("À compléter")
+@app.cell
+def _(np):
+    def precision_rappel(scores, etiquettes, seuil):
+        """Renvoie (precision, rappel) pour les alertes scores > seuil."""
+        # TODO 8
+        alertes = np.asarray(scores) > seuil
+        anomalies = np.asarray(etiquettes) == 1
+        vrais_positifs = int((alertes & anomalies).sum())
+        nombre_alertes = int(alertes.sum())
+        nombre_anomalies = int(anomalies.sum())
+
+        precision = vrais_positifs / nombre_alertes if nombre_alertes else 0.0
+        rappel = vrais_positifs / nombre_anomalies if nombre_anomalies else 0.0
+        return precision, rappel
+
+    return (precision_rappel,)
 
 
 @app.cell(hide_code=True)
-def _(mo, tests, tp):
+def _(mo, precision_rappel, tests, tp):
     ok_todo8, _affichage = tp.verifier(tests.tests_precision_rappel(precision_rappel), mo)
     _affichage
     return (ok_todo8,)
@@ -990,11 +1014,13 @@ def _(
     A_tr,
     A_va,
     autoencodeur,
+    erreur_reconstruction,
     mo,
     np,
     ok_todo7,
     ok_todo8,
     plt,
+    precision_rappel,
     tp,
     y_anomalie,
 ):
@@ -1051,6 +1077,7 @@ def _(
     np,
     ok_todo8,
     plt,
+    precision_rappel,
     scores_anomalie,
     scores_validation,
     seuil_centile,
@@ -1135,14 +1162,9 @@ def _(mo):
     mo.md(r"""
     **Votre réponse :**
 
-    1. Quel seuil retiendriez-vous si une panne de transformateur coûte 50 fois plus cher qu'un déplacement
-       inutile ? Et si l'équipe ne peut traiter que deux alertes par semaine ?
-    2. Le seuil choisi sur la validation donne-t-il, sur le test, les fausses alertes et les oublis que vous
-       attendiez ? Les scores se répartissent-ils de la même façon sur les deux périodes ? Si ce n'est pas le
-       cas, que faudrait-il prévoir pour un système qui reste en service plusieurs mois ?
-    3. Quels types d'anomalies injectées sont les plus difficiles à détecter, et pourquoi ?
-
-    ...
+    1. Si une panne coûte 50 fois plus qu’une fausse alerte, je prends le centile 50. Il donne le coût le plus bas sur la validation (364). Pour une limite de deux alertes par semaine, même le centile 99 donne trois alertes dans la même semaine de validation. Je regrouperais les alertes proches et je donnerais la priorité aux deux incidents les plus suspects.
+    2. Au centile 50, on passe de 64 fausses alertes et 6 fenêtres anormales manquées en validation à 68 et 14 sur le test. Les médianes sont proches, mais le centile 90 passe de 0,255 à 0,165. Sur plusieurs mois, je surveillerais les scores et je réajusterais le seuil avec des données récentes vérifiées.
+    3. Au centile 50, les capteurs figés sont les plus difficiles à repérer sur le test. Seulement 6 fenêtres sur 15 déclenchent une alerte, contre 12 sur 12 pour les pics. Un capteur figé peut rester à une valeur plausible. L’erreur sur ce seul canal pèse alors peu dans la moyenne de la fenêtre.
     """)
     return
 
@@ -1225,7 +1247,15 @@ def _(mo):
 
 
 @app.cell
-def _(AutoencodeurConv, bouton_skab, mo, np, ok_todo7, tp):
+def _(
+    AutoencodeurConv,
+    bouton_skab,
+    erreur_reconstruction,
+    mo,
+    np,
+    ok_todo7,
+    tp,
+):
     tp.bloquer_si(not ok_todo7, mo, "Terminez le TODO 7 d'abord.")
     mo.stop(not tp.lance(bouton_skab), mo.md("Cliquez pour lancer (téléchargement de 4 Mo, puis environ 1 minute)."))
     skab = tp.charger_skab(progression=lambda it: mo.status.progress_bar(it, title="Téléchargement de SKAB"))
