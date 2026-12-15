@@ -985,10 +985,11 @@ def _(
 @app.cell
 def _(mo):
     mo.md(r"""
-    **Votre réponse :** comparez $g = 0$, $g = 2$ et $g = 5$ pour la même classe. Que gagne-t-on et que
-    perd-on quand $g$ augmente ? Les 12 images sont-elles identiques ? D'où vient leur diversité ?
+    **Votre réponse :**
 
-    ...
+    J'ai testé avec la classe basket. À g = 0, la condition est ignorée et j'obtiens des vêtements au hasard (sacs, t-shirts, robes...), aucune basket. À g = 2, les 12 images sont toutes des baskets, avec des formes un peu différentes. À g = 5, ce sont encore des baskets, mais elles se ressemblent beaucoup plus et sont plus sombres, avec moins de détails.
+
+    Quand g augmente, on gagne en respect de la condition mais on perd en diversité et un peu en qualité. Les 12 images ne sont pas identiques, car chacune part d'un bruit de départ différent et reçoit un bruit frais z différent à chaque étape.
     """)
     return
 
@@ -1025,13 +1026,13 @@ def _(mo):
     | Rubrique | Votre réponse |
     |---|---|
     | Problème métier | Retrouver dans une banque d'images de chantier les situations décrites par un responsable sécurité |
-    | Baseline classique et son score | ... |
-    | Modèle retenu et pourquoi | ... |
-    | Métrique principale et score obtenu | ... |
-    | Coût (annotation, entraînement, inférence, matériel) | ... |
-    | Principaux cas d'échec | ... |
-    | Le foundation model est-il justifié ici ? | ... |
-    | Déployable en l'état ? Sinon, que manque-t-il ? | ... |
+    | Baseline classique et son score | Histogrammes de couleur. Elle ne peut pas chercher à partir d'une phrase. En recherche par image, elle ramène des images de même couleur, pas la même scène. Sur les vignettes, le SVM classique fait 33,9 % avec 1 exemple et 75,3 % avec 20 exemples par classe. |
+    | Modèle retenu et pourquoi | CLIP ViT-B/32 en zéro-shot. Il cherche par une phrase sans aucune annotation, et il retrouve le contenu de la scène. |
+    | Métrique principale et score obtenu | Précision à 10 sur 500 images : 1,0 pour le casque et le gilet, 0,8 pour les gants, 0,7 pour les lunettes, mais 0,2 pour « sans casque ». |
+    | Coût (annotation, entraînement, inférence, matériel) | Aucune annotation ni entraînement. L'encodage des 500 images prend environ 48 s sur CPU, une seule fois. Une requête prend environ 0,1 s. |
+    | Principaux cas d'échec | Les négations (« without a helmet ») et les petits objets comme les lunettes. |
+    | Le foundation model est-il justifié ici ? | Oui, on n'a pas d'annotations pour toutes les situations qu'un responsable sécurité peut décrire. |
+    | Déployable en l'état ? Sinon, que manque-t-il ? | Pour aider à chercher dans une banque d'images oui, avec un humain qui regarde les résultats. Pas pour trouver les personnes sans casque, il faudrait plutôt le YOLO du TD 2. |
     """)
     return
 
@@ -1054,7 +1055,13 @@ def _(mo):
     et ce qui ne se compare pas. Dans quel cas partiriez-vous d'un foundation model, dans quel cas d'un modèle
     spécialisé ?
 
-    ...
+    **Votre réponse :**
+
+    - Images annotées : le YOLO a eu besoin de 700 images annotées avec des boîtes. CLIP n'en a besoin d'aucune en zéro-shot, et 2 exemples par classe suffisent à la sonde linéaire pour dépasser le zéro-shot.
+    - Temps avant un premier résultat : environ 50 min d'entraînement pour le YOLO fourni, contre moins d'une minute pour encoder les vignettes avec CLIP.
+    - Qualité : CLIP fait 92,0 % sur les vignettes, mais sur des objets déjà découpés. Le YOLO doit trouver et localiser les objets dans toute l'image, avec 11 classes. On ne peut donc pas comparer directement ces scores. Ce qui se compare, c'est le coût en annotation et en calcul.
+
+    Je partirais d'un foundation model pour démarrer vite sans données, ou pour un besoin qui change souvent (recherche par texte). Je prendrais un modèle spécialisé quand il faut localiser précisement, avec un bon rappel, et qu'on peut annoter des images, comme pour la détection des personnes sans casque.
     """)
     return
 
