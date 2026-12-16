@@ -225,10 +225,9 @@ def _(cora, mo, torch, tp):
 @app.cell
 def _(mo):
     mo.md(r"""
-    **Votre réponse :** laquelle des deux informations est la plus utile ici, le contenu ou les liens ?
-    Reliez-le au pourcentage de citations entre articles du même thème affiché plus haut.
+    **Votre réponse :**
 
-    ...
+    Ici ce sont les liens les plus utiles. La propagation d'étiquettes fait 72,9 % contre 59,2 % pour la régression logistique sur les mots. Ça s'explique car 81 % des citations relient deux articles du même thème : un article a presque toujours le même thème que ses voisins.
     """)
     return
 
@@ -262,7 +261,10 @@ def _(torch):
     def normaliser_adjacence(A):
         """A : (N, N) à valeurs 0/1. Renvoie D^(-1/2) (A + I) D^(-1/2), sans modifier A."""
         # TODO 1
-        raise NotImplementedError("À compléter")
+        A_tilde = A + torch.eye(len(A), dtype=A.dtype)
+        degres = A_tilde.sum(dim=1)
+        racine = degres.sqrt()
+        return A_tilde / (racine[:, None] * racine[None, :])
     return (normaliser_adjacence,)
 
 
@@ -294,7 +296,7 @@ def _(nn):
         def forward(self, x, A_norm):  # x : (N, entree), A_norm : (N, N)
             """Chaque nœud transforme ses caractéristiques, puis agrège celles de ses voisins."""
             # TODO 2
-            raise NotImplementedError("À compléter")
+            return A_norm @ self.lineaire(x)
     return (CoucheGCN,)
 
 
@@ -474,9 +476,9 @@ def _(mo):
     mo.md(r"""
     **Votre réponse :**
 
-    1. ...
-    2. ...
-    3. ...
+    1. Le GCN fait 81,7 % en moyenne. C'est 22,5 points de plus que les mots seuls (59,2 %) et 8,8 points de plus que le graphe seul (72,9 %). Combiner les deux informations aide vraiment.
+    2. Non, le GAT fait 81,4 % contre 81,7 % pour le GCN, les plages se recouvrent (de 80,9 à 82,4 % contre 81,5 à 82,0 %). Et il prend 147 s par entraînement contre 37 s. L'attention serait plus utile dans un graphe où certains voisins ne sont pas pertinents, par exemple un réseau social où beaucoup de liens relient des gens qui n'ont pas les mêmes centres d'intérêt.
+    3. Avec 1 couche, 68,1 % : chaque article ne voit que ses voisins directs, il lui manque les voisins de ses voisins. Avec 2 couches on a le meilleur score (81,5 %). Ensuite ça baisse : 64,6 % à 4 couches et 31,8 % à 8 couches. Le réseau profond souffre du sur-lissage, tous les nœuds finissent avec presque la même représentation, et il est aussi plus dur à entraîner sans connexions résiduelles. Comme il n'y a qu'un essai par profondeur, il faudrait relancer avec plusieurs graines avant de conclure, même si les écarts sont très grands ici.
     """)
     return
 
@@ -517,7 +519,14 @@ def _(np):
     def recommander(embeddings, noeud, k, deja_lies):
         """Indices des k nœuds les plus similaires à `noeud`, hors lui-même et hors `deja_lies`."""
         # TODO 3
-        raise NotImplementedError("À compléter")
+        emb = np.asarray(embeddings, dtype=float)
+        normes = np.linalg.norm(emb, axis=1)
+        normes[normes == 0] = 1
+        similarites = emb @ emb[noeud] / (normes * normes[noeud])
+
+        similarites[noeud] = -np.inf
+        similarites[list(deja_lies)] = -np.inf
+        return np.argsort(-similarites)[:k]
     return (recommander,)
 
 
@@ -592,7 +601,11 @@ def _(mo):
     3. Transposez à un site de commerce en ligne : que seraient les nœuds, les arêtes, les caractéristiques, et
        qu'est-ce qu'une « citation cachée » ?
 
-    ...
+    **Réponses :**
+
+    1. Je pensais que le GCN entraîné serait le meilleur, mais non. C'est les mots propagés deux fois qui gagnent avec 52,4 % des citations retrouvées, sans aucun entraînement. Ensuite viennent les lignes d'adjacence (40,0 %), les mots seuls (24,8 %), et en dernier la couche cachée du GCN (17,0 %). Tout est bien au-dessus du hasard (0,7 %).
+    2. Le GCN a appris à classer 7 thèmes. Sa couche cachée garde seulement ce qui sert à distinguer les thèmes, et elle rend très proches tous les articles d'un même thème. Or pour recommander une citation, il faut distinguer deux articles du même thème, donc garder les détails (les mots précis, les voisins précis). Ces détails ont été perdus.
+    3. Les nœuds seraient les clients et les produits, les arêtes les achats ou les clics, et les caractéristiques la description du produit, son prix, sa catégorie, ou le profil du client. Une « citation cachée » serait un achat futur : on le retire pour vérifier si le système l'aurait recommandé.
     """)
     return
 
@@ -624,11 +637,11 @@ def _(mo):
     mo.md(r"""
     | Rubrique | Classer des articles avec 140 étiquettes | Recommander des citations |
     |---|---|---|
-    | Baselines classiques et leurs scores | ... | ... |
-    | Méthode retenue et pourquoi | ... | ... |
-    | Score obtenu | ... | ... |
-    | Le deep learning est-il justifié ? | ... | ... |
-    | Limite principale pour un graphe industriel (millions de nœuds, nouveaux nœuds chaque jour) | ... | ... |
+    | Baselines classiques et leurs scores | Régression logistique sur les mots : 59,2 %. Propagation d'étiquettes : 72,9 %. | Mots seuls : 24,8 %. Lignes d'adjacence : 40,0 % de citations retrouvées dans le top 20. |
+    | Méthode retenue et pourquoi | GCN à 2 couches. Il utilise les mots et les liens, il est aussi bon que le GAT et 4 fois plus rapide. | Les mots propagés deux fois. C'est le meilleur score et il n'y a rien à entraîner. |
+    | Score obtenu | 81,7 % en moyenne sur 3 essais (de 81,5 à 82,0 %). | 52,4 % des citations cachées retrouvées dans les 20 premières suggestions. |
+    | Le deep learning est-il justifié ? | Oui, il gagne près de 9 points sur la propagation, pour 37 s d'entraînement. | Non, pas comme on l'a fait ici. Le GCN entraîné sur les thèmes fait seulement 17,0 %. Il faudrait l'entraîner directement sur la recommandation. |
+    | Limite principale pour un graphe industriel (millions de nœuds, nouveaux nœuds chaque jour) | La matrice d'adjacence entière ne tient pas en mémoire, et il faut réentraîner pour les nouveaux nœuds. Il faudrait passer à GraphSAGE avec des mini-lots et un échantillon de voisins. | Comparer un nœud à des millions d'autres coûte cher, il faudrait une recherche approchée de plus proches voisins. Et un nouveau produit n'a pas encore de liens, il faut se baser sur son contenu. |
 
     ### Pour aller plus loin (si vous avez terminé)
 
