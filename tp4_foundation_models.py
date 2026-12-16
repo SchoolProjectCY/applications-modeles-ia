@@ -227,17 +227,21 @@ def _(mo):
     return
 
 
-@app.cell
-def _(np):
-    def similarite_cosinus(A, B):
-        """A : (n, d), B : (m, d) -> tableau (n, m) des similarités cosinus."""
-        # TODO 1
-        raise NotImplementedError("À compléter")
-    return (similarite_cosinus,)
+@app.function
+def similarite_cosinus(A, B):
+    """A : (n, d), B : (m, d) -> tableau (n, m) des similarités cosinus."""
+    # TODO 1
+    import numpy as np
+
+    A = np.asarray(A, dtype=float)
+    B = np.asarray(B, dtype=float)
+    A = A / np.linalg.norm(A, axis=1, keepdims=True)
+    B = B / np.linalg.norm(B, axis=1, keepdims=True)
+    return A @ B.T
 
 
 @app.cell(hide_code=True)
-def _(mo, similarite_cosinus, tests, tp):
+def _(mo, tests, tp):
     ok_todo1, _affichage = tp.verifier(tests.tests_cosinus(similarite_cosinus), mo)
     _affichage
     return (ok_todo1,)
@@ -258,17 +262,20 @@ def _(mo):
     return
 
 
-@app.cell
-def _(np, similarite_cosinus):
-    def classer_zero_shot(emb_images, emb_textes, temperature=100):
-        """Probabilité de chaque classe pour chaque image : softmax(temperature x cosinus)."""
-        # TODO 2
-        raise NotImplementedError("À compléter")
-    return (classer_zero_shot,)
+@app.function
+def classer_zero_shot(emb_images, emb_textes, temperature=100):
+    """Probabilité de chaque classe pour chaque image : softmax(temperature x cosinus)."""
+    # TODO 2
+    import numpy as np
+
+    scores = temperature * similarite_cosinus(emb_images, emb_textes)
+    scores = scores - scores.max(axis=1, keepdims=True)
+    exp = np.exp(scores)
+    return exp / exp.sum(axis=1, keepdims=True)
 
 
 @app.cell(hide_code=True)
-def _(classer_zero_shot, mo, ok_todo1, tests, tp):
+def _(mo, ok_todo1, tests, tp):
     tp.bloquer_si(not ok_todo1, mo, "Terminez le TODO 1 d'abord.")
     ok_todo2, _affichage = tp.verifier(tests.tests_zero_shot(classer_zero_shot), mo)
     _affichage
@@ -307,14 +314,13 @@ def _(mo):
 
 @app.cell(hide_code=True)
 def _(mo):
-    prompts = mo.ui.text_area(value="helmet\ngloves\nvest\nboots\ngoggles", rows=5, full_width=True, label="Une phrase par classe")
+    prompts = mo.ui.text_area(value="a hard hat\nwork gloves\na high-visibility vest\nsafety boots\nsafety goggles", rows=5, full_width=True, label="Une phrase par classe")
     prompts
     return (prompts,)
 
 
 @app.cell
 def _(
-    classer_zero_shot,
     clip_modele,
     clip_tokeniseur,
     emb_vignettes,
@@ -360,18 +366,18 @@ def _(accuracy_zero_shot, bouton_mesure, mo, tp):
 @app.cell
 def _(mo):
     mo.md(r"""
-    **Votre réponse :** notez les formulations essayées et leur score. Laquelle marche le mieux ? Pourquoi la
-    formulation change-t-elle le résultat, alors que le modèle et les images sont identiques ?
+    **Votre réponse :**
 
     | Formulation | Accuracy sur les vignettes de réglage |
     |---|---|
-    | mots seuls, en anglais | |
-    | « a photo of a ... » | |
-    | descriptions précises | |
-    | en français | |
+    | mots seuls, en anglais | 86,9 % |
+    | « a photo of a ... » | 88,9 % |
+    | descriptions précises (« a hard hat », « safety goggles »…) | 90,5 % |
+    | en français | 88,1 % (84,5 % avec « une photo de ... ») |
 
-    Formulation retenue : ... Accuracy sur les vignettes mises de côté : ... Diffère-t-elle de l'accuracy de
-    réglage ? Pour quelles raisons pourrait-elle en différer ?
+    Les descriptions précises marchent le mieux. Le gain vient surtout des lunettes : 53 % avec « goggles », 62 % avec « safety goggles ». Le modèle et les images ne changent pas, mais l'embedding du texte change. Une phrase proche des légendes vues pendant l'entraînement de CLIP tombe plus près des bonnes images. En français c'est un peu moins bon, CLIP a surtout vu de l'anglais.
+
+    Formulation retenue : a hard hat / work gloves / a high-visibility vest / safety boots / safety goggles. Accuracy sur les vignettes mises de côté : 92,0 %. C'est 1,5 point de plus qu'en réglage. Ça peut venir du hasard du découpage, avec environ 250 vignettes par moitié l'incertitude est de quelques points. Normalement on s'attend plutôt à un score un peu plus bas sur les vignettes mises de côté, car les phrases ont été choisies sur l'autre moitié.
     """)
     return
 
@@ -458,9 +464,9 @@ def _(mo):
     mo.md(r"""
     **Votre réponse :**
 
-    1. ...
-    2. ...
-    3. ...
+    1. Oui. Avec 1 exemple par classe, la sonde fait 82,3 %, moins que le zéro-shot (92,0 %). Dès 2 exemples par classe, elle passe devant avec 93,4 %, et elle monte à 98,3 % avec 20 exemples.
+    2. La sonde linéaire est toujours loin devant. Avec 1 exemple, 82,3 % contre 33,9 % pour le classique. Avec 20 exemples, 98,3 % contre 75,3 %. L'écart se réduit (48 points à 1 exemple, 23 points à 20), mais le classique reste très loin derrière.
+    3. Quand on n'a aucune image annotée et pas le temps d'en faire. Par exemple une entreprise qui veut trier tout de suite une banque de photos de chantier par type d'équipement, ou détecter une nouvelle catégorie qui n'existait pas avant.
     """)
     return
 
@@ -483,17 +489,18 @@ def _(mo):
     return
 
 
-@app.cell
-def _(np, similarite_cosinus):
-    def rechercher(emb_requete, emb_corpus, k=5):
-        """Indices des k éléments du corpus les plus proches de la requête (similarité cosinus décroissante)."""
-        # TODO 3
-        raise NotImplementedError("À compléter")
-    return (rechercher,)
+@app.function
+def rechercher(emb_requete, emb_corpus, k=5):
+    """Indices des k éléments du corpus les plus proches de la requête (similarité cosinus décroissante)."""
+    # TODO 3
+    import numpy as np
+
+    similarites = similarite_cosinus(np.asarray(emb_requete)[None, :], emb_corpus)[0]
+    return np.argsort(-similarites)[:k]
 
 
 @app.cell(hide_code=True)
-def _(mo, ok_todo1, rechercher, tests, tp):
+def _(mo, ok_todo1, tests, tp):
     tp.bloquer_si(not ok_todo1, mo, "Terminez le TODO 1 d'abord.")
     ok_todo3, _affichage = tp.verifier(tests.tests_recherche(rechercher), mo)
     _affichage
@@ -533,7 +540,6 @@ def _(
     emb_corpus,
     mo,
     ok_todo3,
-    rechercher,
     requete,
     tp,
 ):
@@ -559,17 +565,16 @@ def _(mo):
     return
 
 
-@app.cell
-def _(np):
-    def precision_a_k(indices, pertinents, k):
-        """Proportion d'images pertinentes parmi les k premiers résultats."""
-        # TODO 4
-        raise NotImplementedError("À compléter")
-    return (precision_a_k,)
+@app.function
+def precision_a_k(indices, pertinents, k):
+    """Proportion d'images pertinentes parmi les k premiers résultats."""
+    # TODO 4
+    premiers = list(indices)[:k]
+    return sum(bool(pertinents[i]) for i in premiers) / k if k else 0.0
 
 
 @app.cell(hide_code=True)
-def _(mo, precision_a_k, tests, tp):
+def _(mo, tests, tp):
     ok_todo4, _affichage = tp.verifier(tests.tests_precision_k(precision_a_k), mo)
     _affichage
     return (ok_todo4,)
@@ -583,9 +588,7 @@ def _(
     mo,
     ok_todo3,
     ok_todo4,
-    precision_a_k,
     presence,
-    rechercher,
     tp,
 ):
     tp.bloquer_si(not (ok_todo3 and ok_todo4), mo, "Terminez les TODO 3 et 4 pour évaluer le moteur.")
@@ -636,7 +639,6 @@ def _(
     mo,
     np,
     ok_todo3,
-    rechercher,
     tp,
 ):
     tp.bloquer_si(not ok_todo3, mo, "Terminez le TODO 3 d'abord.")
@@ -660,9 +662,11 @@ def _(
 @app.cell
 def _(mo):
     mo.md(r"""
-    **Votre réponse :** sur quoi chaque méthode s'appuie-t-elle pour juger que deux images se ressemblent ?
-    Laquelle retrouve le *contenu* (ce que font les personnes, ce qu'elles portent) ? Comparez la précision
-    des différentes requêtes : lesquelles réussissent, lesquelles échouent, et comment l'expliquez-vous ?
+    **Votre réponse :**
+
+    La méthode classique compare seulement les couleurs. CLIP compare le sens de l'image. Sur l'image 7 (des ouvriers en gilet orange qui montent un mur en briques), CLIP renvoie 5 images de murs en briques avec des ouvriers. La méthode couleur renvoie des chantiers avec de la terre et des gilets orange, mais pas la même scène. C'est donc CLIP qui retrouve le contenu.
+
+    Pour les requêtes texte, casque et gilet font 1,0 de précision à 10, les gants 0,8 et les lunettes 0,7. Elles sont toutes au-dessus du hasard (0,77, 0,82, 0,65, 0,47). Par contre « a person without a helmet » fait seulement 0,2, en dessous du hasard (0,46). CLIP comprend mal la négation : la phrase contient le mot « helmet », donc il ramène des images avec des casques. Les casques et les gilets sont aussi de gros objets bien visibles, alors que les lunettes et les gants sont petits.
 
     ...
     """)
@@ -706,7 +710,9 @@ def _(mo):
 def bruiter(x0, t, alphas_cumules, bruit):
     """Saute directement à l'étape t du bruitage : x_t = racine(ac) x0 + racine(1 - ac) bruit."""
     # TODO 5
-    raise NotImplementedError("À compléter")
+    coef = alphas_cumules[t]
+    forme = (-1, *[1] * (x0.dim() - 1))
+    return coef.sqrt().reshape(forme) * x0 + (1 - coef).sqrt().reshape(forme) * bruit
 
 
 @app.cell(hide_code=True)
@@ -842,7 +848,10 @@ def _(mo):
 def etape_debruitage(x_t, t, bruit_predit, betas, alphas, alphas_cumules, z):
     """Calcule x_(t-1) à partir de x_t et du bruit prédit. z : bruit frais, ignoré quand t == 0."""
     # TODO 6
-    raise NotImplementedError("À compléter")
+    moyenne = (x_t - betas[t] / (1 - alphas_cumules[t]).sqrt() * bruit_predit) / alphas[t].sqrt()
+    if t == 0:
+        return moyenne
+    return moyenne + betas[t].sqrt() * z
 
 
 @app.cell(hide_code=True)
@@ -894,11 +903,11 @@ def _(
 @app.cell
 def _(mo):
     mo.md(r"""
-    **Votre réponse :** les points générés sont-ils des copies des points d'entraînement, ou de nouveaux points
-    qui suivent la même forme ? Que se passe-t-il si vous supprimez le bruit frais $z$ dans votre TODO 6
-    (essayez, puis remettez-le) ?
+    **Votre réponse :**
 
-    ...
+    Ce sont de nouveaux points qui suivent la forme des deux lunes. Sur 2 000 points générés, seulement 11 sont à moins de 0,001 d'un point d'entraînement, et la distance moyenne au point d'entraînement le plus proche est d'environ 0,06. Le modèle n'a pas recopié les données.
+
+    Sans le bruit frais z, tous les points finissent regroupés en une petite tache au centre, vers (0, 0). On perd complètement la forme. Le bruit z permet de garder de la diversité à chaque étape, sinon chaque étape tire les points vers la moyenne.
     """)
     return
 
@@ -976,10 +985,11 @@ def _(
 @app.cell
 def _(mo):
     mo.md(r"""
-    **Votre réponse :** comparez $g = 0$, $g = 2$ et $g = 5$ pour la même classe. Que gagne-t-on et que
-    perd-on quand $g$ augmente ? Les 12 images sont-elles identiques ? D'où vient leur diversité ?
+    **Votre réponse :**
 
-    ...
+    J'ai testé avec la classe basket. À g = 0, la condition est ignorée et j'obtiens des vêtements au hasard (sacs, t-shirts, robes...), aucune basket. À g = 2, les 12 images sont toutes des baskets, avec des formes un peu différentes. À g = 5, ce sont encore des baskets, mais elles se ressemblent beaucoup plus et sont plus sombres, avec moins de détails.
+
+    Quand g augmente, on gagne en respect de la condition mais on perd en diversité et un peu en qualité. Les 12 images ne sont pas identiques, car chacune part d'un bruit de départ différent et reçoit un bruit frais z différent à chaque étape.
     """)
     return
 
@@ -1016,13 +1026,13 @@ def _(mo):
     | Rubrique | Votre réponse |
     |---|---|
     | Problème métier | Retrouver dans une banque d'images de chantier les situations décrites par un responsable sécurité |
-    | Baseline classique et son score | ... |
-    | Modèle retenu et pourquoi | ... |
-    | Métrique principale et score obtenu | ... |
-    | Coût (annotation, entraînement, inférence, matériel) | ... |
-    | Principaux cas d'échec | ... |
-    | Le foundation model est-il justifié ici ? | ... |
-    | Déployable en l'état ? Sinon, que manque-t-il ? | ... |
+    | Baseline classique et son score | Histogrammes de couleur. Elle ne peut pas chercher à partir d'une phrase. En recherche par image, elle ramène des images de même couleur, pas la même scène. Sur les vignettes, le SVM classique fait 33,9 % avec 1 exemple et 75,3 % avec 20 exemples par classe. |
+    | Modèle retenu et pourquoi | CLIP ViT-B/32 en zéro-shot. Il cherche par une phrase sans aucune annotation, et il retrouve le contenu de la scène. |
+    | Métrique principale et score obtenu | Précision à 10 sur 500 images : 1,0 pour le casque et le gilet, 0,8 pour les gants, 0,7 pour les lunettes, mais 0,2 pour « sans casque ». |
+    | Coût (annotation, entraînement, inférence, matériel) | Aucune annotation ni entraînement. L'encodage des 500 images prend environ 48 s sur CPU, une seule fois. Une requête prend environ 0,1 s. |
+    | Principaux cas d'échec | Les négations (« without a helmet ») et les petits objets comme les lunettes. |
+    | Le foundation model est-il justifié ici ? | Oui, on n'a pas d'annotations pour toutes les situations qu'un responsable sécurité peut décrire. |
+    | Déployable en l'état ? Sinon, que manque-t-il ? | Pour aider à chercher dans une banque d'images oui, avec un humain qui regarde les résultats. Pas pour trouver les personnes sans casque, il faudrait plutôt le YOLO du TD 2. |
     """)
     return
 
@@ -1045,7 +1055,13 @@ def _(mo):
     et ce qui ne se compare pas. Dans quel cas partiriez-vous d'un foundation model, dans quel cas d'un modèle
     spécialisé ?
 
-    ...
+    **Votre réponse :**
+
+    - Images annotées : le YOLO a eu besoin de 700 images annotées avec des boîtes. CLIP n'en a besoin d'aucune en zéro-shot, et 2 exemples par classe suffisent à la sonde linéaire pour dépasser le zéro-shot.
+    - Temps avant un premier résultat : environ 50 min d'entraînement pour le YOLO fourni, contre moins d'une minute pour encoder les vignettes avec CLIP.
+    - Qualité : CLIP fait 92,0 % sur les vignettes, mais sur des objets déjà découpés. Le YOLO doit trouver et localiser les objets dans toute l'image, avec 11 classes. On ne peut donc pas comparer directement ces scores. Ce qui se compare, c'est le coût en annotation et en calcul.
+
+    Je partirais d'un foundation model pour démarrer vite sans données, ou pour un besoin qui change souvent (recherche par texte). Je prendrais un modèle spécialisé quand il faut localiser précisement, avec un bon rappel, et qu'on peut annoter des images, comme pour la détection des personnes sans casque.
     """)
     return
 
@@ -1085,8 +1101,6 @@ def _(
     np,
     ok_todo3,
     ok_todo4,
-    precision_a_k,
-    rechercher,
     tp,
 ):
     tp.bloquer_si(not (ok_todo3 and ok_todo4), mo, "Terminez les TODO 3 et 4 d'abord.")
