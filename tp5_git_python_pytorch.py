@@ -333,7 +333,7 @@ def _(mo):
     mo.md(r"""
     **Votre réponse :**
 
-    ...
+    Les données et les poids sont trop lourds : GitHub refuse les fichiers de plus de 100 Mo, et ça alourdirait tout l'historique pour rien. `.venv/` dépend de l'ordinateur et du système, et se recrée avec `uv sync` à partir de `pyproject.toml` et `uv.lock`, qui eux sont versionnés. Un autre membre récupère les données avec les scripts du cours (`verifier_installation.py --donnees`, téléchargement automatique), et les poids en relançant l'entraînement ou en les partageant à part (lien de téléchargement, Hugging Face...).
     """)
     return
 
@@ -365,7 +365,13 @@ def _():
     def formes():
         """Vos réponses : un tuple par question."""
         # TODO 1
-        raise NotImplementedError("À compléter")
+        return {
+            "a": (8, 8),
+            "b": (1797, 64),
+            "c": (8, 8),
+            "d": (1797,),
+            "e": (1797, 1, 8, 8),
+        }
     return (formes,)
 
 
@@ -419,7 +425,10 @@ def _(np):
     def normaliser(X_train, X):
         """Centre et réduit chaque colonne de X avec la moyenne et l'écart-type de X_train."""
         # TODO 2
-        raise NotImplementedError("À compléter")
+        moyenne = X_train.mean(axis=0)
+        ecart_type = X_train.std(axis=0)
+        ecart_type = np.where(ecart_type == 0, 1, ecart_type)
+        return (X - moyenne) / ecart_type
     return (normaliser,)
 
 
@@ -449,11 +458,15 @@ def _(nn):
         def __init__(self):
             super().__init__()
             # TODO 3 : définissez les couches
-            raise NotImplementedError("À compléter")
+            self.reseau = nn.Sequential(
+                nn.Linear(64, 32),
+                nn.ReLU(),
+                nn.Linear(32, 10),
+            )
 
         def forward(self, x):  # x : (n, 64)
             # TODO 3 : renvoyez les scores, de forme (n, 10)
-            raise NotImplementedError("À compléter")
+            return self.reseau(x)
     return (Classifieur,)
 
 
@@ -506,7 +519,15 @@ def _(np):
     def une_epoque(modele, chargeur, critere, optimiseur):
         """Parcourt une fois les données d'entraînement. Renvoie la moyenne des pertes des lots."""
         # TODO 4
-        raise NotImplementedError("À compléter")
+        modele.train()
+        pertes = []
+        for x, y in chargeur:
+            optimiseur.zero_grad()
+            perte = critere(modele(x), y)
+            perte.backward()
+            optimiseur.step()
+            pertes.append(perte.item())
+        return float(np.mean(pertes))
     return (une_epoque,)
 
 
@@ -534,7 +555,14 @@ def _(torch):
     def evaluer(modele, chargeur):
         """Taux de bonnes réponses du modèle sur les données du chargeur."""
         # TODO 5
-        raise NotImplementedError("À compléter")
+        modele.eval()
+        justes = 0
+        total = 0
+        with torch.no_grad():
+            for x, y in chargeur:
+                justes += (modele(x).argmax(dim=1) == y).sum().item()
+                total += len(y)
+        return justes / total
     return (evaluer,)
 
 
@@ -601,7 +629,7 @@ def _(mo):
     mo.md(r"""
     **Votre réponse :**
 
-    ...
+    Non, le réseau fait 96,8 % en validation et la régression logistique 98,2 %. Sur des images aussi petites, un modèle linéaire suffit presque. Avant de conclure, il faudrait relancer avec plusieurs graines, car le score dépend de l'initialisation et de l'ordre des lots. J'ai essayé avec les graines 1 et 2 : 96,5 % et 97,0 %. Le réseau reste en dessous de la référence. Il faudrait aussi regarder l'incertitude due aux 597 images de validation (environ ± 1,5 point).
     """)
     return
 
@@ -622,11 +650,14 @@ def _(mo):
 def _(Classifieur, torch):
     def sauver(modele, chemin):
         # TODO 6
-        raise NotImplementedError("À compléter")
+        torch.save(modele.state_dict(), chemin)
 
     def recharger(chemin):
         # TODO 6
-        raise NotImplementedError("À compléter")
+        modele = Classifieur()
+        modele.load_state_dict(torch.load(chemin))
+        modele.eval()
+        return modele
     return recharger, sauver
 
 
@@ -672,8 +703,8 @@ def _(mo):
     mo.md(r"""
     **Votre réponse :**
 
-    1. ...
-    2. ...
+    1. Le 256 vient de 32 × 8 : PyTorch applique la couche linéaire sur le dernier axe, donc il voit 256 lignes de 8 valeurs (32 images × 8 lignes de pixels). Le `64x32` est la matrice des poids de la première couche, 64 entrées et 32 neurones. 8 et 64 ne correspondent pas, d'où l'erreur.
+    2. Il faut aplatir les images avant : `x = x.reshape(len(x), -1)`, pour avoir une forme (32, 64).
     """)
     return
 
