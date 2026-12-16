@@ -237,10 +237,9 @@ def _(mo, tp):
 @app.cell
 def _(mo):
     mo.md(r"""
-    **Votre réponse :** à partir de quelle valeur de `k` la règle atteint-elle le score maximal ? Qu'a-t-il fallu
-    **savoir** sur le problème pour écrire cette règle ? Gardez votre réponse en tête : elle servira à l'étape 7.
+    **Votre réponse :**
 
-    ...
+    Dès k = 0,05 la règle fait 500 sur 20 épisodes, et ça reste à 500 jusqu'à k = 0,5. Avec k = 0 elle fait seulement 44. Pour l'écrire il a fallu savoir comment marche la physique du pendule : quelles valeurs de l'état comptent (l'angle et la vitesse angulaire), dans quel sens pousser, et qu'il faut anticiper la chute.
     """)
     return
 
@@ -296,7 +295,9 @@ def _(np):
     def choisir_action(q_valeurs, epsilon, rng):
         """Politique epsilon-gloutonne. Renvoie le numéro (int) de l'action choisie."""
         # TODO 1
-        raise NotImplementedError("À compléter")
+        if rng.random() < epsilon:
+            return int(rng.integers(len(q_valeurs)))
+        return int(np.argmax(q_valeurs))
     return (choisir_action,)
 
 
@@ -334,7 +335,10 @@ def _(np):
     def mise_a_jour_q(Q, etat, action, recompense, etat_suivant, termine, alpha, gamma):
         """Applique une étape de Q-learning à la table Q (modifiée sur place)."""
         # TODO 2
-        raise NotImplementedError("À compléter")
+        cible = recompense
+        if not termine:
+            cible = recompense + gamma * np.max(Q[etat_suivant])
+        Q[etat][action] += alpha * (cible - Q[etat][action])
     return (mise_a_jour_q,)
 
 
@@ -488,7 +492,11 @@ def _(mo):
     3. Avec ce découpage, la table a 2 304 états. Combien en aurait-elle si l'état comptait 20 nombres découpés
        chacun en 8 intervalles ? Et si l'état était une image ? Concluez sur la limite de l'approche.
 
-    ...
+    **Réponses :**
+
+    1. Oui, elle fait 145 en moyenne contre 22 pour le hasard, sans rien savoir de la physique. Mais elle fait bien moins que la règle avec anticipation (500). Elle fait mieux que la règle simple sur l'angle (44).
+    2. Les scores vont de 127 à 173, c'est un gros écart juste à cause du hasard. Un seul essai ne suffit pas pour juger. J'ai aussi testé gamma = 0,5 : le score tombe à 67, l'agent ne regarde pas assez loin. Avec alpha = 0,5 j'ai eu 185, mais avec un seul essai je ne peux pas dire si c'est vraiment mieux.
+    3. 8^20, soit environ 1,2 × 10^18 états, c'est impossible à remplir. Pour une image ce serait encore pire, chaque pixel multiplie le nombre d'états. Et ici la table n'a visité que 13 % de ses 2 304 états. La table ne marche que pour des petits états, elle ne généralise pas d'une case à l'autre.
     """)
     return
 
@@ -561,7 +569,8 @@ def _(mo):
 def cibles_dqn(recompenses, q_suivants, termines, gamma):
     """Cibles de régression de DQN, une par transition, sans gradient."""
     # TODO 3
-    raise NotImplementedError("À compléter")
+    max_suivants = q_suivants.max(dim=1).values
+    return (recompenses + gamma * (1 - termines) * max_suivants).detach()
 
 
 @app.cell(hide_code=True)
@@ -711,7 +720,11 @@ def _(mo):
     3. Si vous n'aviez lancé qu'un seul essai, qu'auriez-vous conclu ? Que faut-il exiger d'un résultat publié
        en apprentissage par renforcement ?
 
-    ...
+    **Réponses :**
+
+    1. Non, pas du tout. L'essai 1 tourne autour de 105 à 180 pendant longtemps puis monte à 300 à la fin. L'essai 2 chute à 37 vers 12 500 pas, remonte à 425 à 27 500 pas puis redescend à 208. L'essai 3 baisse d'abord (de 247 à 101) puis monte jusqu'à 500 à la fin.
+    2. À 20 000 pas : 135, 138 et 130. À 25 000 pas : 267, 144 et 307. Selon le moment où on s'arrête, le résultat change beaucoup, et le dernier réseau n'est pas forcément le meilleur (essai 2 : 185 pour le dernier, 391 pour le meilleur). On mesure sur d'autres épisodes car le meilleur a été choisi sur les épisodes d'évaluation, son score dessus est donc trop optimiste. C'est comme la validation et le test.
+    3. Avec l'essai 3 seul, j'aurais dit que DQN résout CartPole (500). Avec l'essai 2, qu'il marche mal (185). Il faut exiger plusieurs graines, avec la moyenne et l'écart entre les essais, et des épisodes de test séparés.
     """)
     return
 
@@ -875,7 +888,11 @@ def _(mo):
     3. Une des lignes du tableau n'a demandé aucune interaction et aucun entraînement. Pourquoi ne s'en
        contente-t-on pas toujours ?
 
-    ...
+    **Réponses :**
+
+    1. Score final : règle avec anticipation et PPO (500), puis DQN meilleur réseau (409), DQN dernier réseau (340), table (145). Régularité : la règle et PPO (500 aux 3 essais), puis la table (127 à 173), puis DQN (185 à 500). Interactions : la règle n'en demande aucune, DQN et PPO 30 000, la table 60 000.
+    2. Non. Le PPO garde le mât presque parfaitement droit et le chariot reste près du centre (entre −0,3 et 0). Le DQN tient aussi 500 pas mais le mât oscille plus et le chariot dérive vers la droite jusqu'à 1,58. La récompense ne demandait pas de rester au centre, juste de ne pas tomber et de ne pas sortir du rail (2,4).
+    3. Parce qu'il faut connaître la physique du problème pour l'écrire. Sur un problème plus compliqué (beaucoup de variables, une image en entrée) on ne sait pas écrire la règle à la main.
     """)
     return
 
@@ -964,11 +981,11 @@ def _(mo):
 @app.cell
 def _(mo):
     mo.md(r"""
-    **Votre réponse :** proposez une modification de la récompense de MountainCar qui aiderait l'agent
-    (indice : que sait la règle d'une ligne ?). Quel risque prend-on quand on modifie la récompense pour
-    guider l'agent ?
+    **Votre réponse :**
 
-    ...
+    PPO n'a jamais atteint le sommet en 153 épisodes, il reste à −200. La règle d'une ligne fait −101. La règle sait qu'il faut prendre de l'élan. On pourrait donc ajouter un bonus proportionnel à la vitesse (en valeur absolue) ou à la hauteur atteinte, pour récompenser l'agent quand il prend de l'élan même s'il n'arrive pas en haut.
+
+    Le risque est que l'agent optimise le bonus au lieu du vrai but. Par exemple il pourrait faire des allers-retours dans la vallée pour gagner de la vitesse sans jamais monter au sommet.
     """)
     return
 
@@ -987,13 +1004,13 @@ def _(mo):
     | Rubrique | Votre réponse |
     |---|---|
     | Problème | Maintenir un système en équilibre par une suite de décisions |
-    | Baselines sans apprentissage et leurs scores | ... |
-    | Baseline classique (table) et son score | ... |
-    | Méthode profonde retenue et pourquoi | ... |
-    | Régularité d'un essai à l'autre | ... |
-    | Le deep learning est-il justifié sur CartPole ? | ... |
-    | Dans quelle situation le serait-il clairement ? | ... |
-    | Trois questions à poser avant de proposer du renforcement à un client | ... |
+    | Baselines sans apprentissage et leurs scores | Hasard : 22. Pousser du côté où le mât penche : 44. Règle avec anticipation (k = 0,25) : 500. |
+    | Baseline classique (table) et son score | Q-learning tabulaire : 145 en moyenne (de 127 à 173), 60 000 pas, environ 1 s. |
+    | Méthode profonde retenue et pourquoi | PPO avec Stable-Baselines3 : 500 aux 3 essais avec 30 000 pas, et il tient le chariot au centre. |
+    | Régularité d'un essai à l'autre | PPO très régulier (500, 500, 500). DQN très irrégulier : de 185 à 500 pour le dernier réseau. |
+    | Le deep learning est-il justifié sur CartPole ? | Non, une règle d'une ligne fait 500 sans entraînement. PPO prend 259 s par essai pour le même score. |
+    | Dans quelle situation le serait-il clairement ? | Quand on ne sait pas écrire la règle : beaucoup de variables, une image en entrée, une dynamique mal connue, et qu'on a un simulateur pour s'entraîner. |
+    | Trois questions à poser avant de proposer du renforcement à un client | Avez-vous un simulateur fidèle du système ? Peut-on écrire une récompense qui dit vraiment ce que vous voulez ? Une erreur pendant l'exploration est-elle dangereuse ou coûteuse ? |
 
     ### Bilan de la journée
 
